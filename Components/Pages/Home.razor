@@ -1,0 +1,186 @@
+@namespace Sudokuish.Components
+@page "/"
+@using System.Linq
+@rendermode RenderMode.InteractiveServer
+
+<div class="container">
+    <h1>Sudokuish Matrix Editor</h1>
+    <p class="subtitle">Change the numbers below in the 4x6 matrix, then validate or brute-force solve the board.</p>
+
+    <div class="matrix-grid" role="grid" aria-label="Editable 4 by 6 Sudokuish matrix">
+        @for (int i = 0; i < model.matrix.GetLength(0); i++)
+        {
+            @for (int j = 0; j < model.matrix.GetLength(1); j++)
+            {
+                var row = i;
+                var col = j;
+                <div class="matrix-cell" role="gridcell">
+                    <input type="number"
+                           min="0"
+                           max="6"
+                           inputmode="numeric"
+                           @bind-value="model.matrix[row, col]"
+                           @bind-value:event="oninput"
+                           disabled="@isBruteForcing" />
+                </div>
+            }
+        }
+    </div>
+
+    <div class="button-group">
+        <button type="button" @onclick="CheckMatrix">Check Matrix</button>
+        <button type="button" @onclick="ShowSeries">Show Series</button>
+        <button type="button" class="secondary" @onclick="BruteForceSolve" disabled="@isBruteForcing">Brute Force Solve</button>
+        <button type="button" class="clear" @onclick="ClearMatrix">Clear All</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(validationMessage))
+    {
+        <div class="status-message @(lastCheckWasLegal ? "ok" : "error")">
+            <p>@validationMessage</p>
+            @if (!string.IsNullOrWhiteSpace(validationDetails))
+            {
+                <p>@validationDetails</p>
+            }
+        </div>
+    }
+
+    @if (showSeries)
+    {
+        <div class="info-section">
+            <h3>Series Values</h3>
+            <div class="series-list">
+                @foreach (var (direction, values) in seriesData)
+                {
+                    <div class="series-item">
+                        <span class="series-label">@direction:</span>
+                        <span>@string.Join(", ", values)</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(bruteForceMessage))
+    {
+        <div class="status-message brute-force">
+            @bruteForceMessage
+        </div>
+    }
+</div>
+
+@code {
+    private SudokuishModel model = new();
+    private bool showSeries;
+    private readonly List<(string direction, List<int> values)> seriesData = new();
+    private string? validationMessage;
+    private string? validationDetails;
+    private bool lastCheckWasLegal;
+    private bool isBruteForcing;
+    private string? bruteForceMessage;
+
+    private void CheckMatrix()
+    {
+        var (set, value) = model.isLegal();
+        if (set == UniqueSet.None)
+        {
+            validationMessage = "Matrix is legal. Every unique set contains distinct non-zero values.";
+            validationDetails = null;
+            lastCheckWasLegal = true;
+        }
+        else
+        {
+            validationMessage = $"Duplicate value {value} found in {FormatSet(set)}.";
+            var duplicatePositions = model.GetSeriesCoordinates(set)
+                .Where(coord => model.matrix[coord.Row, coord.Col] == value)
+                .Select(coord => $"({coord.Row + 1}, {coord.Col + 1})")
+                .ToList();
+            validationDetails = duplicatePositions.Count > 0
+                ? $"Conflicting cells: {string.Join(", ", duplicatePositions)}."
+                : null;
+            lastCheckWasLegal = false;
+        }
+    }
+
+    private void ShowSeries()
+    {
+        seriesData.Clear();
+
+        try
+        {
+            seriesData.Add(("Row 1 (OneH)", model.GetSeries(UniqueSet.OneH).ToList()));
+            seriesData.Add(("Row 2 (TwoH)", model.GetSeries(UniqueSet.TwoH).ToList()));
+            seriesData.Add(("Row 3 (ThreeH)", model.GetSeries(UniqueSet.ThreeH).ToList()));
+            seriesData.Add(("Row 4 (FourH)", model.GetSeries(UniqueSet.FourH).ToList()));
+            seriesData.Add(("Col 1 (OneV)", model.GetSeries(UniqueSet.OneV).ToList()));
+            seriesData.Add(("Col 2 (TwoV)", model.GetSeries(UniqueSet.TwoV).ToList()));
+            seriesData.Add(("Col 3 (ThreeV)", model.GetSeries(UniqueSet.ThreeV).ToList()));
+            seriesData.Add(("Col 4 (FourV)", model.GetSeries(UniqueSet.FourV).ToList()));
+            seriesData.Add(("Top T", model.GetSeries(UniqueSet.TopT).ToList()));
+            seriesData.Add(("Left T", model.GetSeries(UniqueSet.LeftT).ToList()));
+            seriesData.Add(("Right T", model.GetSeries(UniqueSet.RightT).ToList()));
+            seriesData.Add(("Bottom T", model.GetSeries(UniqueSet.BottomT).ToList()));
+        }
+        catch
+        {
+            seriesData.Add(("Error", new List<int>()));
+        }
+
+        showSeries = true;
+    }
+
+    private void ClearMatrix()
+    {
+        for (int i = 0; i < model.matrix.GetLength(0); i++)
+        {
+            for (int j = 0; j < model.matrix.GetLength(1); j++)
+            {
+                model.matrix[i, j] = 0;
+            }
+        }
+
+        seriesData.Clear();
+        showSeries = false;
+        validationMessage = null;
+        validationDetails = null;
+        bruteForceMessage = null;
+    }
+
+    private async Task BruteForceSolve()
+    {
+        if (isBruteForcing)
+        {
+            return;
+        }
+
+        isBruteForcing = true;
+        bruteForceMessage = "Attempting brute force solve...";
+        StateHasChanged();
+
+        var result = await Task.Run(() => model.BruteForceSolve());
+
+        bruteForceMessage = result.Solved
+            ? $"Solved with {result.PlacementsTried} placements."
+            : $"Brute force failed: {result.FailureReason ?? "Unknown error."}";
+
+        isBruteForcing = false;
+    }
+
+    private static string FormatSet(UniqueSet set) => set switch
+    {
+        UniqueSet.OneH => "Row 1 (OneH)",
+        UniqueSet.TwoH => "Row 2 (TwoH)",
+        UniqueSet.ThreeH => "Row 3 (ThreeH)",
+        UniqueSet.FourH => "Row 4 (FourH)",
+        UniqueSet.OneV => "Column 1 (OneV)",
+        UniqueSet.TwoV => "Column 2 (TwoV)",
+        UniqueSet.ThreeV => "Column 3 (ThreeV)",
+        UniqueSet.FourV => "Column 4 (FourV)",
+        UniqueSet.TopT => "Top T",
+        UniqueSet.LeftT => "Left T",
+        UniqueSet.RightT => "Right T",
+        UniqueSet.BottomT => "Bottom T",
+        UniqueSet.None => "the matrix",
+        _ => set.ToString()
+    };
+}
