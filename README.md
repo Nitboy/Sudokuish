@@ -4,6 +4,8 @@ Sudokuish is a .NET 9 Blazor Server app for editing and solving a custom 4x6 num
 
 The app lets you:
 - enter values (`0` to `6`) in a 4x6 matrix
+- load a `medium` puzzle from `https://www.immer.co/spil/sudokuish/mellem`
+- load a `hard` puzzle from `https://www.immer.co/spil/sudokuish/svaer`
 - validate legality against predefined unique sets
 - inspect each set as a series
 - run a brute-force solver that fills empty cells
@@ -20,6 +22,14 @@ dotnet run
 ```
 
 Then open the local URL shown in the terminal (typically `https://localhost:xxxx`).
+
+## Lookup Import
+
+Use these buttons in the UI:
+- `Load Medium`
+- `Load Hard`
+
+The app loads the puzzle matrix from Immer lookup data and maps empty cells to `0`.
 
 ## Puzzle Rules (Current Implementation)
 
